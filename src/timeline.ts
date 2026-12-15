@@ -47,3 +47,15 @@ export function sectionMarks({
   }
   return marks
 }
+
+/**
+ * The sentences that the section buttons move to, or undefined when there is nowhere to go.
+ * "Previous" is the start of the current section, or the section before when already there.
+ */
+export function neighbourSections({ sections, index }: { sections: Section[]; index: number }) {
+  const start = sections.length && index > 0 ? 0 : undefined // text above the first heading
+  return {
+    previous: sections.findLast((section) => section.index < index)?.index ?? start,
+    next: sections.find((section) => section.index > index)?.index,
+  }
+}

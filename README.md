@@ -23,7 +23,8 @@ It uses your computer's offline voices, so page text never leaves your machine.
 | -- | -- |
 | Progress bar | A map of the page. Gaps mark the headings. Hover to preview, then click or drag to move there |
 | Times | Time read so far, and the estimated total |
-| ⏮ ⏭ | Previous or next sentence |
+| ⏮ ⏭ | Start of this section (or the one before), and next section |
+| ‹ › | Previous or next sentence |
 | Play / Pause / Resume | Resume carries on from the same word |
 | Stop, Restart | Ends reading, or starts again from the top |
 | Target icon | Click it, then click a sentence to start there. Esc cancels |
@@ -67,7 +68,7 @@ After a rebuild, click reload on the extension's card and refresh the page.
 | `src/content.tsx` | Mounts and closes the player on the page |
 | `src/Player.tsx` | The player's React UI |
 | `src/ProgressBar.tsx` | The progress bar, section marks and preview |
-| `src/timeline.ts` | Positions along the progress bar |
+| `src/timeline.ts` | Positions along the progress bar, and moving between sections |
 | `src/reader.ts` | Playback: play, pause, jump, speed, voice |
 | `src/pageText.ts` | Finds the page's text and splits it into sentences |
 | `src/highlighter.ts` | Highlights the sentence and word |

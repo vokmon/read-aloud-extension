@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { ProgressBar } from './ProgressBar'
 import type { Reader, ReaderSnapshot } from './reader'
+import { neighbourSections } from './timeline'
 
 const RATES = ['0.75', '1', '1.25', '1.5', '1.75', '2']
 const PLAY_LABEL = { playing: 'Pause', paused: 'Resume', stopped: 'Play' }
@@ -48,18 +49,33 @@ export function Player({ reader, onClose }: { reader: Reader; onClose: () => voi
   const snapshot = useSyncExternalStore(reader.subscribe, reader.getSnapshot)
   const { state, rate, voice, voices, picking } = snapshot
   const stopped = state === 'stopped'
+  const { previous, next } = neighbourSections(snapshot)
 
   return (
     <div className="player">
       <ProgressBar reader={reader} snapshot={snapshot} />
       <div className="row">
-        <Control title="Previous sentence" onClick={reader.previous} disabled={stopped}>
+        <Control
+          title="Previous section"
+          onClick={() => previous !== undefined && reader.jump(previous)}
+          disabled={previous === undefined}
+        >
           ⏮
+        </Control>
+        <Control title="Previous sentence" onClick={reader.previous} disabled={stopped}>
+          ‹
         </Control>
         <Control title="Play or pause" className="main" onClick={reader.toggle} disabled={!voices.length}>
           {PLAY_LABEL[state]}
         </Control>
         <Control title="Next sentence" onClick={reader.next} disabled={stopped}>
+          ›
+        </Control>
+        <Control
+          title="Next section"
+          onClick={() => next !== undefined && reader.jump(next)}
+          disabled={next === undefined}
+        >
           ⏭
         </Control>
         <Control title="Stop" onClick={reader.stop} disabled={stopped}>

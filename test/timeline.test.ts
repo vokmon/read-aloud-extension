@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { sectionMarks, sentenceIndexAt, sentenceStarts } from '../src/timeline'
+import { neighbourSections, sectionMarks, sentenceIndexAt, sentenceStarts } from '../src/timeline'
 
 const { starts, totalChars } = sentenceStarts(Array.from({ length: 100 }, () => ({ text: 'ten chars.' })))
 
@@ -29,4 +29,13 @@ test('sectionMarks keeps only the main headings when there are many', () => {
 
 test('sectionMarks handles a page with no text', () => {
   expect(sectionMarks({ sections: [], starts: [], totalChars: 0 })).toEqual([])
+})
+
+test('neighbourSections', () => {
+  const sections = [5, 20].map((index) => ({ title: `${index}`, level: 2, index }))
+  expect(neighbourSections({ sections, index: 0 })).toEqual({ previous: undefined, next: 5 })
+  expect(neighbourSections({ sections, index: 5 })).toEqual({ previous: 0, next: 20 })
+  expect(neighbourSections({ sections, index: 12 })).toEqual({ previous: 5, next: 20 })
+  expect(neighbourSections({ sections, index: 20 })).toEqual({ previous: 5, next: undefined })
+  expect(neighbourSections({ sections: [], index: 3 })).toEqual({ previous: undefined, next: undefined })
 })
