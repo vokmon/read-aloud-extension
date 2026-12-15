@@ -1,11 +1,12 @@
 import { estimateSeconds, type Pace } from './estimate'
 import { Highlighter } from './highlighter'
-import { collectSentences, isOnPage, rangeFor, type Sentence } from './pageText'
+import { collectSentences, findSections, isOnPage, rangeFor, type Section, type Sentence } from './pageText'
 
 export interface ReaderSnapshot {
   state: 'stopped' | 'playing' | 'paused'
   index: number
   total: number
+  sections: Section[]
   secondsLeft: number
   rate: string
   voice: string
@@ -39,6 +40,7 @@ export class Reader {
     state: 'stopped',
     index: 0,
     total: 0,
+    sections: [],
     secondsLeft: 0,
     rate: '1',
     voice: '',
@@ -83,9 +85,23 @@ export class Reader {
     const selection = getSelection()
     const range = selection?.rangeCount && selection.toString().trim() ? selection.getRangeAt(0).cloneRange() : null
     this.readingSelection = range !== null
-    this.sentences = collectSentences(range)
-    this.update({})
+    this.setSentences(collectSentences(range))
     if (this.sentences.length) this.speak()
+  }
+
+  /** Moves to a sentence. If nothing was playing, waits there for Play. */
+  jump = (to: number) => {
+    const index = Math.max(0, Math.min(to, this.sentences.length - 1))
+    const sentence = this.sentences[index]
+    if (!sentence) return
+    this.offset = 0
+    if (this.snapshot.state === 'playing') {
+      this.update({ index })
+      return this.speak()
+    }
+    this.update({ index, state: 'paused' })
+    this.refreshIfStale()
+    this.highlighter.showSentence(this.sentences[this.snapshot.index] ?? sentence)
   }
 
   previous = () => this.jump(this.snapshot.index - 1)
@@ -103,12 +119,16 @@ export class Reader {
     this.highlighter.destroy()
   }
 
+  private setSentences(sentences: Sentence[], index = 0) {
+    this.sentences = sentences
+    this.update({ index, total: sentences.length, sections: findSections(sentences) })
+  }
+
   private update(change: Partial<ReaderSnapshot>) {
     const next = { ...this.snapshot, error: null, ...change }
     const chars = this.sentences.slice(next.index).reduce((sum, { text }) => sum + text.length, 0) - this.offset
     this.snapshot = {
       ...next,
-      total: this.sentences.length,
       secondsLeft: estimateSeconds({ chars, rate: Number(next.rate), measured: this.measured }),
     }
     for (const listener of this.listeners) listener()
@@ -180,16 +200,6 @@ export class Reader {
     this.update({ state: 'stopped', index: 0 })
   }
 
-  private jump(to: number) {
-    if (this.snapshot.state === 'stopped') return
-    const index = Math.max(0, Math.min(to, this.sentences.length - 1))
-    this.offset = 0
-    this.update({ index })
-    if (this.snapshot.state === 'playing') return this.speak()
-    const sentence = this.sentences[index]
-    if (sentence) this.highlighter.showSentence(sentence)
-  }
-
   private changeSettings(settings: Settings) {
     void chrome.storage.local.set(settings)
     this.measured = NO_PACE
@@ -199,8 +209,7 @@ export class Reader {
 
   private estimatePage = () => {
     if (this.snapshot.state !== 'stopped') return
-    this.sentences = collectSentences()
-    this.update({})
+    this.setSentences(collectSentences())
   }
 
   private loadVoices = () => {
@@ -229,8 +238,7 @@ export class Reader {
       .flatMap(({ text }, i) => (text === sentence.text ? [i] : []))
       .sort((a, b) => Math.abs(a - index) - Math.abs(b - index))
     if (nearest === undefined) return
-    this.sentences = fresh
-    this.update({ index: nearest })
+    this.setSentences(fresh, nearest)
   }
 
   private checkUrl = () => {
@@ -254,9 +262,8 @@ export class Reader {
     event.preventDefault()
     event.stopPropagation()
     this.readingSelection = false
-    this.sentences = fresh
     this.offset = 0
-    this.update({ index })
+    this.setSentences(fresh, index)
     this.speak()
   }
 }

@@ -16,6 +16,14 @@ export interface Sentence {
   /** Where the sentence starts within its block's text. */
   at: number
   parts: TextPart[]
+  /** The heading this sentence belongs to, when it is part of one. */
+  heading: Element | null
+}
+
+export interface Section {
+  title: string
+  /** Index of the section's first sentence. */
+  index: number
 }
 
 const SKIP = [
@@ -87,16 +95,31 @@ export function collectSentences(range: Range | null = null): Sentence[] {
   }
 
   const segmenter = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: 'sentence' })
-  return blocks.flatMap(({ text, parts }) =>
+  return blocks.flatMap(({ element, text, parts }) => {
+    const heading = element.closest('h1,h2,h3,h4,h5,h6,[role="heading"]')
     // Swapping whitespace one-for-one keeps offsets lined up with the page.
-    [...segmenter.segment(text.replace(/\s/g, ' '))]
+    return [...segmenter.segment(text.replace(/\s/g, ' '))]
       .map(({ segment, index }) => ({
         text: segment.trim(),
         at: index + segment.length - segment.trimStart().length,
         parts,
+        heading,
       }))
-      .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence.text)),
-  )
+      .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence.text))
+  })
+}
+
+/** One section per heading, so the reader can jump between them. */
+export function findSections(sentences: Pick<Sentence, 'text' | 'heading'>[]): Section[] {
+  const sections: Section[] = []
+  let previous: Element | null = null
+  sentences.forEach(({ text, heading }, index) => {
+    const last = sections.at(-1)
+    if (heading && heading === previous && last) last.title += ` ${text}`
+    else if (heading) sections.push({ title: text, index })
+    previous = heading
+  })
+  return sections
 }
 
 export function isOnPage(sentence: Sentence): boolean {
@@ -104,7 +127,15 @@ export function isOnPage(sentence: Sentence): boolean {
 }
 
 /** The page range for part of a sentence, or null if the page has changed since it was collected. */
-export function rangeFor({ sentence, from = 0, to = sentence.text.length }: { sentence: Sentence; from?: number; to?: number }) {
+export function rangeFor({
+  sentence,
+  from = 0,
+  to = sentence.text.length,
+}: {
+  sentence: Sentence
+  from?: number
+  to?: number
+}) {
   const startAt = sentence.at + from
   const endAt = sentence.at + to
   const start = sentence.parts.find((part) => startAt < part.at + part.length)

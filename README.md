@@ -39,6 +39,7 @@ After a rebuild, click reload on the extension's card and refresh the page.
 
 - Click the icon or press `Alt+Shift+R` (`Option+Shift+R` on Mac) to open or close the player.
 - Alt-click (Option-click) a sentence to start there.
+- Drag the slider to move through the page, or pick a heading from the section menu.
 - Select text before pressing Play to read only that part.
 
 PDFs, embedded frames and Chrome's own pages are not supported.
