@@ -1,2 +1,4 @@
 ::highlight(read-aloud-sentence) { background-color: #ffe98a; color: #111; }
+::highlight(read-aloud-pick) { background-color: #a8d1ff; color: #111; }
 ::highlight(read-aloud-word) { background-color: #ff9f1c; color: #111; }
+html[data-read-aloud-picking] * { cursor: crosshair !important; }

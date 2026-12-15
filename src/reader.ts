@@ -1,6 +1,6 @@
 import { estimateSeconds, type Pace } from './estimate'
 import { Highlighter } from './highlighter'
-import { collectSentences, findSections, isOnPage, rangeFor, type Section, type Sentence } from './pageText'
+import { collectSentences, findSections, isOnPage, sentenceAt, type Section, type Sentence } from './pageText'
 
 export interface ReaderSnapshot {
   state: 'stopped' | 'playing' | 'paused'
@@ -11,6 +11,8 @@ export interface ReaderSnapshot {
   rate: string
   voice: string
   voices: SpeechSynthesisVoice[]
+  /** Waiting for a click on the sentence to start from. */
+  picking: boolean
   error: string | null
 }
 
@@ -21,6 +23,8 @@ interface Settings {
 
 const NO_PACE: Pace = { chars: 0, seconds: 0 }
 const synth = window.speechSynthesis
+const PRESS_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'] as const
+const isInPlayer = ({ target }: Event) => target instanceof Element && target.matches('[data-read-aloud]')
 const pageUrl = () => location.href.split('#')[0]
 
 /** Owns playback. React reads it through subscribe() and getSnapshot(). */
@@ -32,6 +36,7 @@ export class Reader {
   private run = 0 // events from an older run are ignored
   private utterance: SpeechSynthesisUtterance | null = null // Chrome can garbage-collect it mid-speech otherwise
   private readingSelection = false
+  private pickable: Sentence[] = []
   private measured = NO_PACE // real reading pace for the current voice and speed
   private url = pageUrl()
   private urlTimer: ReturnType<typeof setInterval>
@@ -45,6 +50,7 @@ export class Reader {
     rate: '1',
     voice: '',
     voices: [],
+    picking: false,
     error: null,
   }
 
@@ -104,12 +110,14 @@ export class Reader {
     this.highlighter.showSentence(this.sentences[this.snapshot.index] ?? sentence)
   }
 
+  togglePicking = () => this.setPicking(!this.snapshot.picking)
   previous = () => this.jump(this.snapshot.index - 1)
   next = () => this.jump(this.snapshot.index + 1)
   setRate = (rate: string) => this.changeSettings({ rate })
   setVoice = (voice: string) => this.changeSettings({ voice })
 
   destroy() {
+    this.setPicking(false)
     this.silence()
     clearInterval(this.urlTimer)
     clearTimeout(this.estimateTimer)
@@ -244,26 +252,59 @@ export class Reader {
   private checkUrl = () => {
     if (pageUrl() === this.url) return
     this.url = pageUrl()
+    this.setPicking(false)
     this.silence()
     clearTimeout(this.estimateTimer)
     this.estimateTimer = setTimeout(this.estimatePage, 1500) // give the new page time to render
   }
 
-  /** Option/Alt-click starts reading from that sentence. */
-  private onPageClick = (event: MouseEvent) => {
-    if (!event.altKey) return
-    const caret = document.caretRangeFromPoint(event.clientX, event.clientY)
-    if (!caret) return
+  private startAt({ clientX: x, clientY: y }: MouseEvent): boolean {
     const fresh = collectSentences()
-    const index = fresh.findIndex((sentence) =>
-      rangeFor({ sentence })?.isPointInRange(caret.startContainer, caret.startOffset),
-    )
-    if (index < 0) return
-    event.preventDefault()
-    event.stopPropagation()
+    const index = sentenceAt({ sentences: fresh, x, y })
+    if (index < 0) return false
     this.readingSelection = false
     this.offset = 0
     this.setSentences(fresh, index)
     this.speak()
+    return true
+  }
+
+  /** Option/Alt-click starts reading from that sentence. */
+  private onPageClick = (event: MouseEvent) => {
+    if (!event.altKey || this.snapshot.picking || !this.startAt(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  private setPicking(picking: boolean) {
+    if (picking === this.snapshot.picking) return
+    const listen = picking ? window.addEventListener : window.removeEventListener
+    for (const type of PRESS_EVENTS) listen(type, this.onPickPress, true)
+    listen('mousemove', this.onPickMove, true)
+    listen('keydown', this.onPickKey, true)
+    document.documentElement.toggleAttribute('data-read-aloud-picking', picking)
+    this.pickable = picking ? collectSentences() : []
+    this.highlighter.showPick(undefined)
+    this.update({ picking })
+  }
+
+  private onPickMove = (event: MouseEvent) => {
+    const index = isInPlayer(event) ? -1 : sentenceAt({ sentences: this.pickable, x: event.clientX, y: event.clientY })
+    this.highlighter.showPick(this.pickable[index])
+  }
+
+  // Blocks the whole press, not just the click, so links and editors on the page do not react.
+  private onPickPress = (event: MouseEvent) => {
+    if (isInPlayer(event)) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (event.type === 'click' && this.startAt(event)) this.setPicking(false)
+  }
+
+  private onPickKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    this.setPicking(false)
   }
 }

@@ -3,16 +3,20 @@ import { rangeFor, type Sentence } from './pageText'
 // These names match public/highlight.css.
 const SENTENCE = 'read-aloud-sentence'
 const WORD = 'read-aloud-word'
+const PICK = 'read-aloud-pick'
 
 /** Uses the CSS Custom Highlight API, so the page's own HTML is never modified. */
 export class Highlighter {
   private sentence = new Highlight()
   private word = new Highlight()
+  private pick = new Highlight()
 
   constructor() {
     this.word.priority = 1
+    this.pick.priority = 2
     CSS.highlights.set(SENTENCE, this.sentence)
     CSS.highlights.set(WORD, this.word)
+    CSS.highlights.set(PICK, this.pick)
   }
 
   showSentence(sentence: Sentence) {
@@ -34,6 +38,13 @@ export class Highlighter {
     if (range) this.word.add(range)
   }
 
+  /** Marks the sentence under the mouse while choosing where to start. */
+  showPick(sentence: Sentence | undefined) {
+    const range = sentence && rangeFor({ sentence })
+    this.pick.clear()
+    if (range) this.pick.add(range)
+  }
+
   clear() {
     this.sentence.clear()
     this.word.clear()
@@ -42,5 +53,6 @@ export class Highlighter {
   destroy() {
     CSS.highlights.delete(SENTENCE)
     CSS.highlights.delete(WORD)
+    CSS.highlights.delete(PICK)
   }
 }

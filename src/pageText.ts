@@ -122,6 +122,17 @@ export function findSections(sentences: Pick<Sentence, 'text' | 'heading'>[]): S
   return sections
 }
 
+/** Index of the sentence at a point in the window, or -1. */
+export function sentenceAt({ sentences, x, y }: { sentences: Sentence[]; x: number; y: number }): number {
+  const caret = document.caretRangeFromPoint(x, y)
+  if (!caret) return -1
+  return sentences.findIndex(
+    (sentence) =>
+      sentence.parts.some(({ node }) => node === caret.startContainer) &&
+      rangeFor({ sentence })?.isPointInRange(caret.startContainer, caret.startOffset),
+  )
+}
+
 export function isOnPage(sentence: Sentence): boolean {
   return sentence.parts.every(({ node }) => node.isConnected)
 }

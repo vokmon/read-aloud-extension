@@ -26,7 +26,8 @@ It uses your computer's offline voices, so page text never leaves your machine.
 | ⏮ ⏭ | Previous or next sentence |
 | Play / Pause / Resume | Resume carries on from the same word |
 | Stop, Restart | Ends reading, or starts again from the top |
-| `8 / 15 · 35 sec left` | Current sentence and estimated time left |
+| Target icon | Click it, then click a sentence to start there. Esc cancels |
+| `35 sec left` | Estimated time left |
 | Speed, Voice | Remembered for next time |
 
 ### Shortcuts on the page

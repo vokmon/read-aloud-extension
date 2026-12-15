@@ -12,6 +12,8 @@ button:disabled { opacity:.4; cursor:default }
 select { border:0; border-radius:8px; padding:6px; background:#343841; color:inherit; font:inherit; max-width:130px }
 .sections { max-width:220px }
 input { flex:1; min-width:0; margin:0 4px; accent-color:#ff9f1c; cursor:pointer }
-.status { min-width:64px; text-align:center; opacity:.8 }
+.pick { display:flex; align-items:center; align-self:stretch }
+.pick[aria-pressed=true], .pick[aria-pressed=true]:hover { background:#a8d1ff; color:#111 }
+.status { min-width:92px; text-align:center; opacity:.8 }
 :focus-visible { outline:2px solid #fff; outline-offset:1px }
 `
