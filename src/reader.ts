@@ -1,7 +1,9 @@
 import { estimateSeconds, type Pace } from './estimate'
 import { Highlighter } from './highlighter'
+import { baseLanguage, detectLanguage, sentenceLanguage } from './language'
 import { sectionMarks, sentenceStarts, type Mark } from './timeline'
 import { collectSentences, findSections, isOnPage, sentenceAt, type Section, type Sentence } from './pageText'
+import { groupVoices, pickVoice, type VoicesByLanguage } from './voices'
 
 export interface ReaderSnapshot {
   state: 'stopped' | 'playing' | 'paused'
@@ -14,8 +16,12 @@ export interface ReaderSnapshot {
   position: number
   secondsPerChar: number
   rate: string
-  voice: string
-  voices: SpeechSynthesisVoice[]
+  /** AUTO, or the language the user chose for this page. */
+  language: string
+  pageLanguage: string
+  voices: VoicesByLanguage
+  /** The user's chosen voice for each language. */
+  favourites: Record<string, string>
   /** Waiting for a click on the sentence to start from. */
   picking: boolean
   error: string | null
@@ -23,9 +29,11 @@ export interface ReaderSnapshot {
 
 interface Settings {
   rate?: string
-  voice?: string
+  favourites?: Record<string, string>
 }
 
+export const AUTO = 'auto'
+const DETECTION_SAMPLE = 5000 // characters
 const NO_PACE: Pace = { chars: 0, seconds: 0 }
 const synth = window.speechSynthesis
 const PRESS_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'] as const
@@ -41,6 +49,7 @@ export class Reader {
   private run = 0 // events from an older run are ignored
   private utterance: SpeechSynthesisUtterance | null = null // Chrome can garbage-collect it mid-speech otherwise
   private readingSelection = false
+  private detected = ''
   private pickable: Sentence[] = []
   private measured = NO_PACE // real reading pace for the current voice and speed
   private url = pageUrl()
@@ -56,8 +65,10 @@ export class Reader {
     position: 0,
     secondsPerChar: 0,
     rate: '1',
-    voice: '',
-    voices: [],
+    language: AUTO,
+    pageLanguage: baseLanguage(document.documentElement.lang || navigator.language),
+    voices: {},
+    favourites: {},
     picking: false,
     error: null,
   }
@@ -70,8 +81,8 @@ export class Reader {
   }
 
   async init() {
-    const saved = await chrome.storage.local.get<Settings>(['rate', 'voice'])
-    this.update({ rate: saved.rate ?? '1', voice: saved.voice ?? '' })
+    const saved = await chrome.storage.local.get<Settings>(['rate', 'favourites'])
+    this.update({ rate: saved.rate ?? '1', favourites: saved.favourites ?? {} })
     this.loadVoices()
     this.estimatePage()
   }
@@ -100,7 +111,7 @@ export class Reader {
     const range = selection?.rangeCount && selection.toString().trim() ? selection.getRangeAt(0).cloneRange() : null
     this.readingSelection = range !== null
     this.setSentences(collectSentences(range))
-    if (this.sentences.length) this.speak()
+    if (this.sentences.length) void this.begin()
   }
 
   /** Moves to a sentence. If nothing was playing, waits there for Play. */
@@ -123,7 +134,11 @@ export class Reader {
   previous = () => this.jump(this.snapshot.index - 1)
   next = () => this.jump(this.snapshot.index + 1)
   setRate = (rate: string) => this.changeSettings({ rate })
-  setVoice = (voice: string) => this.changeSettings({ voice })
+  setFavourite = ({ language, voiceURI }: { language: string; voiceURI: string }) =>
+    this.changeSettings({ favourites: { ...this.snapshot.favourites, [language]: voiceURI } })
+
+  /** Applies to this page only, so the next page is detected afresh. */
+  setLanguage = (language: string) => this.applyVoiceChange({ language })
 
   destroy() {
     this.setPicking(false)
@@ -154,6 +169,14 @@ export class Reader {
     for (const listener of this.listeners) listener()
   }
 
+  /** Starts on newly collected text, which may be in a different language. */
+  private async begin() {
+    const run = ++this.run
+    synth.cancel()
+    await this.detectLanguage()
+    if (run === this.run) this.speak()
+  }
+
   private speak() {
     const run = ++this.run
     synth.cancel()
@@ -167,7 +190,7 @@ export class Reader {
     const utterance = new SpeechSynthesisUtterance(sentence.text.slice(base))
     this.utterance = utterance
     utterance.rate = Number(this.snapshot.rate)
-    const voice = this.snapshot.voices.find(({ voiceURI }) => voiceURI === this.snapshot.voice)
+    const voice = this.voiceFor(sentence.text)
     if (voice) {
       utterance.voice = voice
       utterance.lang = voice.lang
@@ -222,30 +245,47 @@ export class Reader {
 
   private changeSettings(settings: Settings) {
     void chrome.storage.local.set(settings)
+    this.applyVoiceChange(settings)
+  }
+
+  private applyVoiceChange(change: Partial<ReaderSnapshot>) {
     this.measured = NO_PACE
-    this.update(settings)
+    this.update(change)
     if (this.snapshot.state === 'playing') this.speak()
   }
 
   private estimatePage = () => {
     if (this.snapshot.state !== 'stopped') return
     this.setSentences(collectSentences())
+    void this.detectLanguage()
   }
 
   private loadVoices = () => {
-    const language = (document.documentElement.lang || navigator.language).slice(0, 2)
-    const matches = (voice: SpeechSynthesisVoice) => voice.lang.startsWith(language)
     // Only on-device voices: the others send the page's text to a server.
-    const voices = synth
-      .getVoices()
-      .filter(({ localService }) => localService)
-      .sort((a, b) => Number(matches(b)) - Number(matches(a)) || a.name.localeCompare(b.name))
-    if (voices.some(({ voiceURI }) => voiceURI === this.snapshot.voice)) return this.update({ voices })
-    const suitable = voices.filter(matches)
-    const fallback =
-      suitable.find((voice) => voice.default) ?? suitable.find(({ name }) => name.startsWith('Samantha')) ?? voices[0]
-    // While the list is still empty, keep the saved voice so it can be matched once voices load.
-    this.update({ voices, voice: fallback?.voiceURI ?? this.snapshot.voice })
+    const voices = synth.getVoices().filter(({ localService }) => localService)
+    // Detection says "zh-Hant" for Traditional Chinese, but voices are labelled by place.
+    const detected = this.detected === 'zh-Hant' ? 'zh-TW' : this.detected
+    const locales = [detected, document.documentElement.lang, ...navigator.languages].filter((tag) => tag.includes('-'))
+    this.update({ voices: groupVoices({ voices, locales }) })
+  }
+
+  private async detectLanguage() {
+    const sample = this.sentences
+      .map(({ text }) => text)
+      .join(' ')
+      .slice(0, DETECTION_SAMPLE)
+    this.detected = await detectLanguage(sample)
+    this.update({ pageLanguage: baseLanguage(this.detected) })
+    this.loadVoices()
+  }
+
+  private voiceFor(text: string): SpeechSynthesisVoice | undefined {
+    const { voices, language, pageLanguage, favourites } = this.snapshot
+    const pick = (wanted: string) => pickVoice({ voices, language: wanted, favourites })
+    const main = language === AUTO ? pageLanguage : language
+    const wanted = language === AUTO ? sentenceLanguage({ text, pageLanguage }) : language
+    // Always name a voice: left to itself, Chrome may choose one that sends the text to a server.
+    return pick(wanted) ?? pick(main) ?? Object.values(voices)[0]?.[0]
   }
 
   // Apps such as Linear re-render while you read. Find the same sentence in the new page content.
@@ -277,7 +317,7 @@ export class Reader {
     this.readingSelection = false
     this.offset = 0
     this.setSentences(fresh, index)
-    this.speak()
+    void this.begin()
     return true
   }
 

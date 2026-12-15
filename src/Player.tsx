@@ -2,6 +2,7 @@ import { useSyncExternalStore, type ReactNode } from 'react'
 import { ProgressBar } from './ProgressBar'
 import type { Reader, ReaderSnapshot } from './reader'
 import { neighbourSections } from './timeline'
+import { VoicePicker } from './VoicePicker'
 
 const RATES = ['0.75', '1', '1.25', '1.5', '1.75', '2']
 const PLAY_LABEL = { playing: 'Pause', paused: 'Resume', stopped: 'Play' }
@@ -30,7 +31,7 @@ function Control({ title, pressed, ...props }: ControlProps) {
 
 function statusText({ picking, starts, voices, error }: ReaderSnapshot): string {
   if (error) return error
-  if (!voices.length) return 'No offline voices: add one in your system speech settings'
+  if (!Object.keys(voices).length) return 'No offline voices: add one in your system speech settings'
   if (!starts.length) return 'No readable text found'
   return picking ? 'Click a sentence' : ''
 }
@@ -47,7 +48,8 @@ function TargetIcon() {
 
 export function Player({ reader, onClose }: { reader: Reader; onClose: () => void }) {
   const snapshot = useSyncExternalStore(reader.subscribe, reader.getSnapshot)
-  const { state, rate, voice, voices, picking } = snapshot
+  const { state, rate, voices, picking } = snapshot
+  const hasVoices = Object.keys(voices).length > 0
   const stopped = state === 'stopped'
   const { previous, next } = neighbourSections(snapshot)
 
@@ -65,7 +67,7 @@ export function Player({ reader, onClose }: { reader: Reader; onClose: () => voi
         <Control title="Previous sentence" onClick={reader.previous} disabled={stopped}>
           ‹
         </Control>
-        <Control title="Play or pause" className="main" onClick={reader.toggle} disabled={!voices.length}>
+        <Control title="Play or pause" className="main" onClick={reader.toggle} disabled={!hasVoices}>
           {PLAY_LABEL[state]}
         </Control>
         <Control title="Next sentence" onClick={reader.next} disabled={stopped}>
@@ -81,14 +83,14 @@ export function Player({ reader, onClose }: { reader: Reader; onClose: () => voi
         <Control title="Stop" onClick={reader.stop} disabled={stopped}>
           Stop
         </Control>
-        <Control title="Read again from the start" onClick={reader.restart} disabled={!voices.length}>
+        <Control title="Read again from the start" onClick={reader.restart} disabled={!hasVoices}>
           Restart
         </Control>
         <Control
           title="Choose where to start"
           className="pick"
           onClick={reader.togglePicking}
-          disabled={!voices.length}
+          disabled={!hasVoices}
           pressed={picking}
         >
           <TargetIcon />
@@ -101,18 +103,7 @@ export function Player({ reader, onClose }: { reader: Reader; onClose: () => voi
             </option>
           ))}
         </select>
-        <select
-          title="Voice"
-          aria-label="Voice"
-          value={voice}
-          onChange={(event) => reader.setVoice(event.target.value)}
-        >
-          {voices.map(({ voiceURI, name, lang }) => (
-            <option key={voiceURI} value={voiceURI}>
-              {name} ({lang})
-            </option>
-          ))}
-        </select>
+        <VoicePicker reader={reader} snapshot={snapshot} />
         <Control title="Close" onClick={onClose}>
           ✕
         </Control>

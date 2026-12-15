@@ -28,7 +28,14 @@ It uses your computer's offline voices, so page text never leaves your machine.
 | Play / Pause / Resume | Resume carries on from the same word |
 | Stop, Restart | Ends reading, or starts again from the top |
 | Target icon | Click it, then click a sentence to start there. Esc cancels |
-| Speed, Voice | Remembered for next time |
+| Speed | Remembered for next time |
+| Language and voice | Picks the language from the text by itself. Open it to change the language for this page, or your favourite voice for that language |
+
+### Language and voice
+
+The language is detected from the text, even sentence by sentence on mixed pages such as Thai and English.
+
+![The voice panel, with a language menu set to automatic and a voice menu](docs/voice.png)
 
 ### Shortcuts on the page
 
@@ -69,6 +76,9 @@ After a rebuild, click reload on the extension's card and refresh the page.
 | `src/Player.tsx` | The player's React UI |
 | `src/ProgressBar.tsx` | The progress bar, section marks and preview |
 | `src/timeline.ts` | Positions along the progress bar, and moving between sections |
+| `src/VoicePicker.tsx` | The language and voice panel |
+| `src/language.ts` | Detects the language of the page and of each sentence |
+| `src/voices.ts` | Groups and ranks voices |
 | `src/reader.ts` | Playback: play, pause, jump, speed, voice |
 | `src/pageText.ts` | Finds the page's text and splits it into sentences |
 | `src/highlighter.ts` | Highlights the sentence and word |
