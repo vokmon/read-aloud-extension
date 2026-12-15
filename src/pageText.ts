@@ -18,6 +18,8 @@ export interface Sentence {
   parts: TextPart[]
   /** The heading this sentence belongs to, when it is part of one. */
   heading: Element | null
+  /** Part of a list or table. */
+  isItem: boolean
 }
 
 export interface Section {
@@ -99,6 +101,7 @@ export function collectSentences(range: Range | null = null): Sentence[] {
   const segmenter = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: 'sentence' })
   return blocks.flatMap(({ element, text, parts }) => {
     const heading = element.closest('h1,h2,h3,h4,h5,h6,[role="heading"]')
+    const isItem = element.closest('li,dt,dd,td,th') !== null
     // Swapping whitespace one-for-one keeps offsets lined up with the page.
     return [...segmenter.segment(text.replace(/\s/g, ' '))]
       .map(({ segment, index }) => ({
@@ -106,6 +109,7 @@ export function collectSentences(range: Range | null = null): Sentence[] {
         at: index + segment.length - segment.trimStart().length,
         parts,
         heading,
+        isItem,
       }))
       .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence.text))
   })

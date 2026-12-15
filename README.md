@@ -79,6 +79,7 @@ After a rebuild, click reload on the extension's card and refresh the page.
 | `src/VoicePicker.tsx` | The language and voice panel |
 | `src/language.ts` | Detects the language of the page and of each sentence |
 | `src/voices.ts` | Groups and ranks voices |
+| `src/pauses.ts` | How long to pause between sentences, paragraphs and sections |
 | `src/reader.ts` | Playback: play, pause, jump, speed, voice |
 | `src/pageText.ts` | Finds the page's text and splits it into sentences |
 | `src/highlighter.ts` | Highlights the sentence and word |

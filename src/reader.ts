@@ -1,6 +1,7 @@
 import { estimateSeconds, type Pace } from './estimate'
 import { Highlighter } from './highlighter'
 import { baseLanguage, detectLanguage, sentenceLanguage } from './language'
+import { pauseBetween } from './pauses'
 import { sectionMarks, sentenceStarts, type Mark } from './timeline'
 import { collectSentences, findSections, isOnPage, sentenceAt, type Section, type Sentence } from './pageText'
 import { groupVoices, pickVoice, type VoicesByLanguage } from './voices'
@@ -207,15 +208,18 @@ export class Reader {
     }
     utterance.onend = () => {
       if (run !== this.run) return
+      const index = this.snapshot.index + 1
+      const pause = pauseBetween({ current: sentence, next: this.sentences[index], rate: utterance.rate })
       if (startedAt !== null) {
         this.measured = {
           chars: this.measured.chars + sentence.text.length - base,
-          seconds: this.measured.seconds + (performance.now() - startedAt) / 1000,
+          seconds: this.measured.seconds + (performance.now() - startedAt + pause) / 1000,
         }
       }
+      // Moves on before the pause, so pausing during the silence resumes at the next sentence.
       this.offset = 0
-      this.update({ index: this.snapshot.index + 1 })
-      this.speak()
+      this.update({ index })
+      setTimeout(() => run === this.run && this.speak(), pause)
     }
     utterance.onerror = ({ error }) => {
       if (run !== this.run) return
