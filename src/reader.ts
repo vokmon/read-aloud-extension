@@ -1,0 +1,262 @@
+import { estimateSeconds, type Pace } from './estimate'
+import { Highlighter } from './highlighter'
+import { collectSentences, isOnPage, rangeFor, type Sentence } from './pageText'
+
+export interface ReaderSnapshot {
+  state: 'stopped' | 'playing' | 'paused'
+  index: number
+  total: number
+  secondsLeft: number
+  rate: string
+  voice: string
+  voices: SpeechSynthesisVoice[]
+  error: string | null
+}
+
+interface Settings {
+  rate?: string
+  voice?: string
+}
+
+const NO_PACE: Pace = { chars: 0, seconds: 0 }
+const synth = window.speechSynthesis
+const pageUrl = () => location.href.split('#')[0]
+
+/** Owns playback. React reads it through subscribe() and getSnapshot(). */
+export class Reader {
+  private highlighter = new Highlighter()
+  private listeners = new Set<() => void>()
+  private sentences: Sentence[] = []
+  private offset = 0 // character within the current sentence, so pause resumes at the same word
+  private run = 0 // events from an older run are ignored
+  private utterance: SpeechSynthesisUtterance | null = null // Chrome can garbage-collect it mid-speech otherwise
+  private readingSelection = false
+  private measured = NO_PACE // real reading pace for the current voice and speed
+  private url = pageUrl()
+  private urlTimer: ReturnType<typeof setInterval>
+  private estimateTimer: ReturnType<typeof setTimeout> | undefined
+  private snapshot: ReaderSnapshot = {
+    state: 'stopped',
+    index: 0,
+    total: 0,
+    secondsLeft: 0,
+    rate: '1',
+    voice: '',
+    voices: [],
+    error: null,
+  }
+
+  constructor() {
+    document.addEventListener('click', this.onPageClick, true)
+    window.addEventListener('pagehide', this.silence)
+    synth.addEventListener('voiceschanged', this.loadVoices)
+    this.urlTimer = setInterval(this.checkUrl, 500)
+  }
+
+  async init() {
+    const saved = await chrome.storage.local.get<Settings>(['rate', 'voice'])
+    this.update({ rate: saved.rate ?? '1', voice: saved.voice ?? '' })
+    this.loadVoices()
+    this.estimatePage()
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  getSnapshot = () => this.snapshot
+
+  toggle = () => {
+    if (this.snapshot.state === 'playing') this.pause()
+    else if (this.snapshot.state === 'paused') this.speak()
+    else this.restart()
+  }
+
+  stop = () => {
+    this.silence()
+    this.estimatePage()
+  }
+
+  restart = () => {
+    this.silence()
+    const selection = getSelection()
+    const range = selection?.rangeCount && selection.toString().trim() ? selection.getRangeAt(0).cloneRange() : null
+    this.readingSelection = range !== null
+    this.sentences = collectSentences(range)
+    this.update({})
+    if (this.sentences.length) this.speak()
+  }
+
+  previous = () => this.jump(this.snapshot.index - 1)
+  next = () => this.jump(this.snapshot.index + 1)
+  setRate = (rate: string) => this.changeSettings({ rate })
+  setVoice = (voice: string) => this.changeSettings({ voice })
+
+  destroy() {
+    this.silence()
+    clearInterval(this.urlTimer)
+    clearTimeout(this.estimateTimer)
+    document.removeEventListener('click', this.onPageClick, true)
+    window.removeEventListener('pagehide', this.silence)
+    synth.removeEventListener('voiceschanged', this.loadVoices)
+    this.highlighter.destroy()
+  }
+
+  private update(change: Partial<ReaderSnapshot>) {
+    const next = { ...this.snapshot, error: null, ...change }
+    const chars = this.sentences.slice(next.index).reduce((sum, { text }) => sum + text.length, 0) - this.offset
+    this.snapshot = {
+      ...next,
+      total: this.sentences.length,
+      secondsLeft: estimateSeconds({ chars, rate: Number(next.rate), measured: this.measured }),
+    }
+    for (const listener of this.listeners) listener()
+  }
+
+  private speak() {
+    const run = ++this.run
+    synth.cancel()
+    this.refreshIfStale()
+    const sentence = this.sentences[this.snapshot.index]
+    if (!sentence) return this.stop()
+    this.highlighter.showSentence(sentence)
+    this.update({ state: 'playing' })
+
+    const base = this.offset
+    const utterance = new SpeechSynthesisUtterance(sentence.text.slice(base))
+    this.utterance = utterance
+    utterance.rate = Number(this.snapshot.rate)
+    const voice = this.snapshot.voices.find(({ voiceURI }) => voiceURI === this.snapshot.voice)
+    if (voice) {
+      utterance.voice = voice
+      utterance.lang = voice.lang
+    }
+    let startedAt: number | null = null
+    utterance.onstart = () => {
+      startedAt = performance.now()
+    }
+    utterance.onboundary = ({ name, charIndex, charLength }) => {
+      if (run !== this.run || name !== 'word') return
+      this.offset = base + charIndex
+      this.highlighter.showWord({ sentence, from: this.offset, length: charLength })
+      this.update({})
+    }
+    utterance.onend = () => {
+      if (run !== this.run) return
+      if (startedAt !== null) {
+        this.measured = {
+          chars: this.measured.chars + sentence.text.length - base,
+          seconds: this.measured.seconds + (performance.now() - startedAt) / 1000,
+        }
+      }
+      this.offset = 0
+      this.update({ index: this.snapshot.index + 1 })
+      this.speak()
+    }
+    utterance.onerror = ({ error }) => {
+      if (run !== this.run) return
+      this.pause()
+      this.update({ error: `Speech failed: ${error}` })
+    }
+    // Chrome can drop speech queued in the same tick as cancel().
+    setTimeout(() => {
+      if (run === this.run && this.utterance) synth.speak(this.utterance)
+    }, 60)
+  }
+
+  // Chrome's own pause() is unreliable, so cancel and remember the word instead.
+  private pause() {
+    this.run += 1
+    synth.cancel()
+    this.update({ state: 'paused' })
+  }
+
+  private silence = () => {
+    this.run += 1
+    synth.cancel()
+    this.offset = 0
+    this.highlighter.clear()
+    this.update({ state: 'stopped', index: 0 })
+  }
+
+  private jump(to: number) {
+    if (this.snapshot.state === 'stopped') return
+    const index = Math.max(0, Math.min(to, this.sentences.length - 1))
+    this.offset = 0
+    this.update({ index })
+    if (this.snapshot.state === 'playing') return this.speak()
+    const sentence = this.sentences[index]
+    if (sentence) this.highlighter.showSentence(sentence)
+  }
+
+  private changeSettings(settings: Settings) {
+    void chrome.storage.local.set(settings)
+    this.measured = NO_PACE
+    this.update(settings)
+    if (this.snapshot.state === 'playing') this.speak()
+  }
+
+  private estimatePage = () => {
+    if (this.snapshot.state !== 'stopped') return
+    this.sentences = collectSentences()
+    this.update({})
+  }
+
+  private loadVoices = () => {
+    const language = (document.documentElement.lang || navigator.language).slice(0, 2)
+    const matches = (voice: SpeechSynthesisVoice) => voice.lang.startsWith(language)
+    // Only on-device voices: the others send the page's text to a server.
+    const voices = synth
+      .getVoices()
+      .filter(({ localService }) => localService)
+      .sort((a, b) => Number(matches(b)) - Number(matches(a)) || a.name.localeCompare(b.name))
+    if (voices.some(({ voiceURI }) => voiceURI === this.snapshot.voice)) return this.update({ voices })
+    const suitable = voices.filter(matches)
+    const fallback =
+      suitable.find((voice) => voice.default) ?? suitable.find(({ name }) => name.startsWith('Samantha')) ?? voices[0]
+    // While the list is still empty, keep the saved voice so it can be matched once voices load.
+    this.update({ voices, voice: fallback?.voiceURI ?? this.snapshot.voice })
+  }
+
+  // Apps such as Linear re-render while you read. Find the same sentence in the new page content.
+  private refreshIfStale() {
+    const { index } = this.snapshot
+    const sentence = this.sentences[index]
+    if (!sentence || this.readingSelection || isOnPage(sentence)) return
+    const fresh = collectSentences()
+    const [nearest] = fresh
+      .flatMap(({ text }, i) => (text === sentence.text ? [i] : []))
+      .sort((a, b) => Math.abs(a - index) - Math.abs(b - index))
+    if (nearest === undefined) return
+    this.sentences = fresh
+    this.update({ index: nearest })
+  }
+
+  private checkUrl = () => {
+    if (pageUrl() === this.url) return
+    this.url = pageUrl()
+    this.silence()
+    clearTimeout(this.estimateTimer)
+    this.estimateTimer = setTimeout(this.estimatePage, 1500) // give the new page time to render
+  }
+
+  /** Option/Alt-click starts reading from that sentence. */
+  private onPageClick = (event: MouseEvent) => {
+    if (!event.altKey) return
+    const caret = document.caretRangeFromPoint(event.clientX, event.clientY)
+    if (!caret) return
+    const fresh = collectSentences()
+    const index = fresh.findIndex((sentence) =>
+      rangeFor({ sentence })?.isPointInRange(caret.startContainer, caret.startOffset),
+    )
+    if (index < 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.readingSelection = false
+    this.sentences = fresh
+    this.offset = 0
+    this.update({ index })
+    this.speak()
+  }
+}
