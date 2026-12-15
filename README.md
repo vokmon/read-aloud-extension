@@ -17,17 +17,16 @@ It uses your computer's offline voices, so page text never leaves your machine.
 
 ### The player
 
-![The player: a slider and section menu above the playback controls](docs/player.png)
+![The player: a progress bar with section marks above the playback controls](docs/player.png)
 
 | Control | What it does |
 | -- | -- |
-| Slider | Moves through the page |
-| Section menu | Jumps to a heading |
+| Progress bar | A map of the page. Gaps mark the headings. Hover to preview, then click or drag to move there |
+| Times | Time read so far, and the estimated total |
 | ⏮ ⏭ | Previous or next sentence |
 | Play / Pause / Resume | Resume carries on from the same word |
 | Stop, Restart | Ends reading, or starts again from the top |
 | Target icon | Click it, then click a sentence to start there. Esc cancels |
-| `35 sec left` | Estimated time left |
 | Speed, Voice | Remembered for next time |
 
 ### Shortcuts on the page
@@ -67,6 +66,8 @@ After a rebuild, click reload on the extension's card and refresh the page.
 | `src/background.ts` | Opens the player on icon click and updates the icon |
 | `src/content.tsx` | Mounts and closes the player on the page |
 | `src/Player.tsx` | The player's React UI |
+| `src/ProgressBar.tsx` | The progress bar, section marks and preview |
+| `src/timeline.ts` | Positions along the progress bar |
 | `src/reader.ts` | Playback: play, pause, jump, speed, voice |
 | `src/pageText.ts` | Finds the page's text and splits it into sentences |
 | `src/highlighter.ts` | Highlights the sentence and word |

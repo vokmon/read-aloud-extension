@@ -22,6 +22,8 @@ export interface Sentence {
 
 export interface Section {
   title: string
+  /** 1 for the biggest heading, 6 for the smallest. */
+  level: number
   /** Index of the section's first sentence. */
   index: number
 }
@@ -109,14 +111,18 @@ export function collectSentences(range: Range | null = null): Sentence[] {
   })
 }
 
-/** One section per heading, so the reader can jump between them. */
+function headingLevel(heading: Element): number {
+  return Number(heading.getAttribute('aria-level') ?? /^H([1-6])$/.exec(heading.tagName)?.[1] ?? 2)
+}
+
+/** One section per heading, for the marks and previews on the progress bar. */
 export function findSections(sentences: Pick<Sentence, 'text' | 'heading'>[]): Section[] {
   const sections: Section[] = []
   let previous: Element | null = null
   sentences.forEach(({ text, heading }, index) => {
     const last = sections.at(-1)
     if (heading && heading === previous && last) last.title += ` ${text}`
-    else if (heading) sections.push({ title: text, index })
+    else if (heading) sections.push({ title: text, level: headingLevel(heading), index })
     previous = heading
   })
   return sections

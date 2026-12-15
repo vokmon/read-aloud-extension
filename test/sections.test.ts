@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test'
 import { findSections } from '../src/pageText'
 
 test('findSections lists each heading once, at its first sentence', () => {
-  const intro = {} as Element
-  const setup = {} as Element
+  const fakeHeading = (tagName: string) => ({ tagName, getAttribute: () => null }) as unknown as Element
+  const intro = fakeHeading('H1')
+  const setup = fakeHeading('H3')
   const sentences = [
     { text: 'Before any heading.', heading: null },
     { text: 'What is this?', heading: intro },
@@ -12,7 +13,7 @@ test('findSections lists each heading once, at its first sentence', () => {
     { text: 'Set up', heading: setup },
   ]
   expect(findSections(sentences)).toEqual([
-    { title: 'What is this? A summary.', index: 1 },
-    { title: 'Set up', index: 4 },
+    { title: 'What is this? A summary.', level: 1, index: 1 },
+    { title: 'Set up', level: 3, index: 4 },
   ])
 })

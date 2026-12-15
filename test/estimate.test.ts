@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { estimateSeconds, formatTime } from '../src/estimate'
+import { estimateSeconds, formatClock } from '../src/estimate'
 
 describe('estimateSeconds', () => {
   const nothingRead = { chars: 0, seconds: 0 }
@@ -15,10 +15,9 @@ describe('estimateSeconds', () => {
   })
 })
 
-test('formatTime', () => {
-  expect(formatTime(0)).toBe('5 sec')
-  expect(formatTime(42)).toBe('45 sec')
-  expect(formatTime(60)).toBe('1 min')
-  expect(formatTime(1519)).toBe('25 min')
-  expect(formatTime(3900)).toBe('1 h 5 min')
+test('formatClock', () => {
+  expect(formatClock(0)).toBe('0:00')
+  expect(formatClock(65.4)).toBe('1:05')
+  expect(formatClock(59.7)).toBe('1:00')
+  expect(formatClock(3750)).toBe('1:02:30')
 })

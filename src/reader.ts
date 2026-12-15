@@ -1,13 +1,18 @@
 import { estimateSeconds, type Pace } from './estimate'
 import { Highlighter } from './highlighter'
+import { sectionMarks, sentenceStarts, type Mark } from './timeline'
 import { collectSentences, findSections, isOnPage, sentenceAt, type Section, type Sentence } from './pageText'
 
 export interface ReaderSnapshot {
   state: 'stopped' | 'playing' | 'paused'
   index: number
-  total: number
   sections: Section[]
-  secondsLeft: number
+  marks: Mark[]
+  starts: number[]
+  totalChars: number
+  /** Characters read so far. */
+  position: number
+  secondsPerChar: number
   rate: string
   voice: string
   voices: SpeechSynthesisVoice[]
@@ -44,9 +49,12 @@ export class Reader {
   private snapshot: ReaderSnapshot = {
     state: 'stopped',
     index: 0,
-    total: 0,
     sections: [],
-    secondsLeft: 0,
+    marks: [],
+    starts: [],
+    totalChars: 0,
+    position: 0,
+    secondsPerChar: 0,
     rate: '1',
     voice: '',
     voices: [],
@@ -110,6 +118,7 @@ export class Reader {
     this.highlighter.showSentence(this.sentences[this.snapshot.index] ?? sentence)
   }
 
+  sentenceText = (index: number) => this.sentences[index]?.text ?? ''
   togglePicking = () => this.setPicking(!this.snapshot.picking)
   previous = () => this.jump(this.snapshot.index - 1)
   next = () => this.jump(this.snapshot.index + 1)
@@ -129,15 +138,18 @@ export class Reader {
 
   private setSentences(sentences: Sentence[], index = 0) {
     this.sentences = sentences
-    this.update({ index, total: sentences.length, sections: findSections(sentences) })
+    const { starts, totalChars } = sentenceStarts(sentences)
+    const sections = findSections(sentences)
+    const marks = sectionMarks({ sections, starts, totalChars })
+    this.update({ index, sections, marks, starts, totalChars })
   }
 
   private update(change: Partial<ReaderSnapshot>) {
     const next = { ...this.snapshot, error: null, ...change }
-    const chars = this.sentences.slice(next.index).reduce((sum, { text }) => sum + text.length, 0) - this.offset
     this.snapshot = {
       ...next,
-      secondsLeft: estimateSeconds({ chars, rate: Number(next.rate), measured: this.measured }),
+      position: (next.starts[next.index] ?? next.totalChars) + this.offset,
+      secondsPerChar: estimateSeconds({ chars: 1, rate: Number(next.rate), measured: this.measured }),
     }
     for (const listener of this.listeners) listener()
   }
