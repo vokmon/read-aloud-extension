@@ -1,9 +1,46 @@
-# Read Aloud with Highlighting
+# <img src="public/icons/on-128.png" width="36" alt=""> Read Aloud with Highlighting
 
-A Chrome extension that reads the current page aloud and highlights each sentence and word.
-It uses the computer's offline voices, so page text never leaves the machine.
+A Chrome extension that reads the current page aloud and highlights each sentence and word as it goes.
+It uses your computer's offline voices, so page text never leaves your machine.
 
-## Set up
+![An article being read aloud: the current sentence is yellow, the current word is orange, and the player sits at the bottom](docs/screenshot.png)
+
+## Use
+
+1. Click the icon, or press `Alt+Shift+R` (`Option+Shift+R` on Mac), to open the player.
+2. Press **Play**.
+
+| Icon | Meaning |
+| :-: | -- |
+| <img src="public/icons/off-48.png" width="24" alt="Grey book"> | The player is closed on this tab |
+| <img src="public/icons/on-48.png" width="24" alt="Coloured book"> | The player is open on this tab |
+
+### The player
+
+![The player: a slider and section menu above the playback controls](docs/player.png)
+
+| Control | What it does |
+| -- | -- |
+| Slider | Moves through the page |
+| Section menu | Jumps to a heading |
+| ⏮ ⏭ | Previous or next sentence |
+| Play / Pause / Resume | Resume carries on from the same word |
+| Stop, Restart | Ends reading, or starts again from the top |
+| `8 / 15 · 35 sec left` | Current sentence and estimated time left |
+| Speed, Voice | Remembered for next time |
+
+### Shortcuts on the page
+
+- **Start from a sentence:** Alt-click it (Option-click on Mac).
+- **Read only part of a page:** select the text, then press Play.
+
+### Not supported
+
+PDFs, embedded frames and Chrome's own pages. Menus, buttons, sidebars, footers and code blocks are skipped on purpose.
+
+## Install
+
+You need [Bun](https://bun.sh).
 
 ```bash
 bun install
@@ -34,12 +71,3 @@ After a rebuild, click reload on the extension's card and refresh the page.
 | `src/highlighter.ts` | Highlights the sentence and word |
 | `src/estimate.ts` | Reading time estimate |
 | `public/` | Manifest, icons and highlight colours |
-
-## Use
-
-- Click the icon or press `Alt+Shift+R` (`Option+Shift+R` on Mac) to open or close the player.
-- Alt-click (Option-click) a sentence to start there.
-- Drag the slider to move through the page, or pick a heading from the section menu.
-- Select text before pressing Play to read only that part.
-
-PDFs, embedded frames and Chrome's own pages are not supported.
